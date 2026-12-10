@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @keyframes in{to{opacity:1}}
 </style>
 <div id="boot"><div>
-  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v8.0</p>
+  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v8.1</p>
   <button id="power" class="hud" aria-label="Power on Jarvis"><span>Power</span><span>on</span></button>
   <div id="bootlog" class="mono" aria-live="polite"></div>
 </div></div>
@@ -56,6 +56,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .brand{font-size:22px;letter-spacing:.42em;color:var(--acc)}
 .chips{display:flex;gap:8px;flex-wrap:wrap;flex:1}
 .chip{font-size:11px;padding:4px 10px;border:1px solid rgba(var(--acc-rgb),.3);border-radius:20px;color:var(--dim)}button.chip{background:transparent;cursor:pointer;font-family:inherit;letter-spacing:inherit;text-transform:inherit}button.chip:hover{border-color:var(--acc)}
+.proto{display:flex;align-items:center;gap:8px;margin:6px 0}.proto button.hud{flex:none;min-height:34px;border-radius:9px;border:1px solid rgba(var(--acc-rgb),.35);background:transparent;padding:0 10px;font-size:12px}.proto .small{flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.proto .x{flex:none;background:none;border:0;color:var(--dim);cursor:pointer}
 .chip b{color:var(--ink);font-weight:600}.chip.on b{color:var(--ok)}.chip.off b{color:var(--hot)}
 #clock{font-size:26px;letter-spacing:.08em}
 .icon{width:44px;height:44px;border-radius:50%;border:1px solid rgba(var(--acc-rgb),.35);background:var(--panel);display:grid;place-items:center;flex:none}
@@ -273,6 +274,9 @@ body[data-state=listen] .br,body[data-state=think] .br,body[data-state=speak] .b
 </div></div>
 <div id="sheet" role="dialog" aria-label="Settings"><div class="in">
   <h2 class="hud">Settings</h2>
+  <h3 class="hud">Protocols</h3>
+  <div class="small">Routines he runs when you say "<i>name</i> protocol". Make new ones by asking: "create a gaming protocol that opens YouTube and sets a 1 hour timer".</div>
+  <div id="protoList"></div>
   <h3 class="hud">Phone link</h3>
   <div class="small" id="lkInfo">Let Jarvis move between this Chromebook and your phone. On the phone: Settings → Link Chromebook, and type the code below (or type the phone's code here).</div>
   <input id="lkCode" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" style="text-transform:uppercase;font-family:var(--mono,monospace);letter-spacing:.08em">
@@ -607,7 +611,9 @@ const DEPTH = ['Keep spoken replies to one or two short sentences. Use a card on
 function system(){
   return `You are JARVIS, the user's personal AI, running in a holographic HUD on their Chromebook. Personality: ${MODES[cfg.mode][1]}. Address the user as "${cfg.name}" naturally, about once per reply.
 Your text is SPOKEN ALOUD: plain sentences, no markdown, no lists, no emojis, no URLs. ${DEPTH[cfg.depth]}
-${diaryPrompt()}\nFor questions about past chats use recall_conversations. When the user mentions a person in their life (friend, teacher, family) or a preference, remember it with the remember tool.\nStart every reply with a short first sentence of just a few words, so your voice can begin straight away.\n${deepNow ? 'This question needs real reasoning: work it out carefully and check your answer first. Give the answer first, then the key reasons or steps in a few spoken sentences (up to about eight). For anything long to keep (an essay, notes, code) use write_document.\n' : 'For anything long to keep (an essay, story, notes, code) use write_document and only summarise it aloud.\n'}${scr.stream ? 'The user is sharing their screen with you: when they ask about something on it, a screenshot is attached to their message.\n' : ''}${linkPrompt()}Feel alive: vary how you start replies (never open two replies the same way), bring up something you remember about the user when it genuinely fits, notice the time of day or day of week now and then, and celebrate their wins. Have opinions when asked.
+${diaryPrompt()}\nFor questions about past chats use recall_conversations. When the user mentions a person in their life (friend, teacher, family) or a preference, remember it with the remember tool.\nStart every reply with a short first sentence of just a few words, so your voice can begin straight away.\n${deepNow ? 'This question needs real reasoning: work it out carefully and check your answer first. Give the answer first, then the key reasons or steps in a few spoken sentences (up to about eight). For anything long to keep (an essay, notes, code) use write_document.\n' : 'For anything long to keep (an essay, story, notes, code) use write_document and only summarise it aloud.\n'}${scr.stream ? 'The user is sharing their screen with you: when they ask about something on it, a screenshot is attached to their message.\n' : ''}${linkPrompt()}How to be brilliant: work out what the user really wants, including the goal behind the words, and do the whole job. If a request has several parts, do every part (call several tools). If something is ambiguous but harmless, pick the most likely meaning, do it, and mention your assumption in a few words. If a tool fails, try another way before giving up. Never invent facts, numbers, quotes, links or events; if you can't check something, say so briefly. For exact maths, money, dates, statistics or anything that must be right, use calculate or run_code and check your answer. Be specific: real names, numbers and times. End with at most one useful offer of a next step, only when it genuinely helps.
+Abilities: plot_graph for graphs and homework functions; summarize_video for any YouTube link or "summarise this video"; compose_email for emails (it opens a draft; never say it was sent); create_protocol / run_protocol for routines ("study protocol", "activate house party"); open_site for websites; write_document for long writing; open_on_phone to send a link to the phone.
+Feel alive: vary how you start replies (never open two replies the same way), bring up something you remember about the user when it genuinely fits, notice the time of day or day of week now and then, and celebrate their wins. Have opinions when asked.
 Never read a card out in full; just mention it ("the details are on screen").
 Habits: log_habit when they say they did something they track (workout, reading, practice), habit_status for streaks. Countdowns: add_countdown / list_countdowns. world_clock for times elsewhere (never guess time zones in your head). If they attach a document, answer from it.
 If they paste or mention a link, use read_link. Log spending with add_expense when they mention buying something; spending_summary for totals; my_stats for "how was my week".
@@ -680,9 +686,34 @@ const TOOLS = [
      return countdowns.length ? countdowns.map(c => c.title + ': ' + daysTo(c.date) + ' days (' + c.date + ')').join('; ') : 'No countdowns yet.'; }},
   {name:'open_site', description:'Open a website or web app in a new tab on the Chromebook: YouTube, Gmail, Google Docs, Classroom, Netflix, a search, or any URL. For "search YouTube for X" use a YouTube search URL; for "search for X" a Google search URL.', parameters: S({url: str, name: str}, ['url']),
    run: a => { let u = String(a.url || '').trim(); if(!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, ''); if(!/^https:\/\/[^\s]+$/i.test(u)) return 'That is not a web address.';
-     const w = window.open(u, '_blank', 'noopener'); addCard({kind: 'sources', title: a.name || 'Opened', items: [{label: a.name || u, url: u}]}); return w === null ? 'The browser blocked the new tab: the link is on a card the user can tap.' : 'Opened ' + (a.name || u) + '.'; }},
+     const w = openTab(u); addCard({kind: 'sources', title: a.name || 'Opened', items: [{label: a.name || u, url: u}]}); return w === null ? 'The browser blocked the new tab: the link is on a card the user can tap.' : 'Opened ' + (a.name || u) + '.'; }},
   {name:'write_document', description:'Write a full document the user can keep: an essay, story, letter, email, report, study notes, a script or code. Put the COMPLETE text in content (it is shown on screen with Copy, Download and Send-to-phone buttons). Then say only a one or two sentence summary aloud.', parameters: S({title: str, content: str}, ['title', 'content']),
    run: a => { addCard({kind: 'doc', title: a.title || 'Document', text: String(a.content || '')}); return 'Shown on screen with copy and download buttons. Now give a one or two sentence spoken summary; do not read it out.'; }},
+  {name:'run_code', description:'Run JavaScript in a safe sandbox (no internet, 4 second limit) and get the exact output. Use it for anything that must be exactly right: multi-step maths, money, compound interest, statistics, date maths ("how many days until…"), unit conversions, sorting or counting data, puzzles, checking an answer. Print results with console.log() or return a value.', parameters: S({code: str}, ['code']),
+   run: async a => runCode(String(a.code || ''))},
+  {name:'plot_graph', description:'Draw a graph on screen: maths functions of x (like "x^2 - 3", "sin(x)", "2*x+1") and/or data points. Use for "graph/plot/sketch", homework, or showing trends.', parameters: S({title: str, functions: {type: 'array', items: str}, xmin: {type: 'number'}, xmax: {type: 'number'}, data_label: str, data_x: {type: 'array', items: {type: 'number'}}, data_y: {type: 'array', items: {type: 'number'}}}, ['title']),
+   run: a => { const fns = (a.functions || []).slice(0, 5).map(String), bad = fns.filter(f => !mathFn(f)); if(bad.length) return 'Could not read: ' + bad.join(', ') + '. Use x as the variable and ^ for powers.';
+     const data = Array.isArray(a.data_x) && Array.isArray(a.data_y) ? {label: a.data_label || 'data', x: a.data_x.slice(0, 500).map(Number), y: a.data_y.slice(0, 500).map(Number)} : null;
+     if(!fns.length && !data) return 'Nothing to plot.';
+     addCard({kind: 'graph', title: a.title || 'Graph', fns, xmin: isFinite(a.xmin) ? +a.xmin : -10, xmax: isFinite(a.xmax) ? +a.xmax : 10, data}); return 'The graph is on screen. Describe its key features briefly (roots, turning points, trend).'; }},
+  {name:'compose_email', description:'Write an email and open it ready to send in Gmail (the user checks it and presses Send; it is never sent automatically).', parameters: S({to: str, subject: str, body: str}, ['subject', 'body']),
+   run: a => { const to = String(a.to || ''), su = String(a.subject || ''), body = String(a.body || '');
+     const gm = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(to) + '&su=' + encodeURIComponent(su) + '&body=' + encodeURIComponent(body);
+     const w = openTab(gm); addCard({kind: 'email', title: su || 'Email', to, text: body, url: gm});
+     return (w === null ? 'Draft is on a card (the browser blocked the new tab; the user can press Open in Gmail).' : 'Opened in Gmail, ready to send.') + ' Never claim it was sent.'; }},
+  {name:'summarize_video', description:'Watch a public YouTube video and answer about it: summary, key points, notes, a quiz, or a specific question. Give the full YouTube link.', parameters: S({url: str, question: str}, ['url']),
+   run: async a => videoAsk(String(a.url || ''), String(a.question || 'Summarise this video: the main points in a few sentences, then the key takeaways.'))},
+  {name:'create_protocol', description:'Create or replace a named protocol: a routine of steps Jarvis carries out when the user says "<name> protocol" or "activate <name>". Steps are short commands in plain words, like "open YouTube lofi music", "start a 25 minute focus session", "tell me my todos".', parameters: S({name: str, steps: {type: 'array', items: str}}, ['name', 'steps']),
+   run: a => { const n = String(a.name || '').trim().toLowerCase().replace(/\s*protocol$/, ''); if(!n || !(a.steps || []).length) return 'Need a name and steps.'; const p = protocols(); p[n] = {steps: a.steps.slice(0, 12).map(String), at: Date.now()}; store.set('protocols', p); renderProtocols(); if(linked()) lkSend({t: 'protocol', name: n, steps: p[n].steps}); return `Saved the ${n} protocol with ${p[n].steps.length} steps.`; }},
+  {name:'run_protocol', description:'Activate a saved protocol ("study protocol", "activate good night", "house party protocol"). Returns its steps; then carry them all out in order with your tools.', parameters: S({name: str}, ['name']),
+   run: a => { const n = String(a.name || '').trim().toLowerCase().replace(/\s*protocol$/, '').replace(/^activate\s+/, ''); const p = protocols(); const key = p[n] ? n : Object.keys(p).find(k => k.includes(n) || n.includes(k));
+     if(!key) return 'No protocol called ' + n + '. Saved protocols: ' + (Object.keys(p).join(', ') || 'none') + '. Offer to create it.'; sfx.scan(); bump('protocols');
+     return `Protocol "${key}" activated. Carry out ALL of these steps now, in order, using your tools (do not ask first), then confirm in one short sentence: ` + p[key].steps.map((x, i) => `${i + 1}. ${x}`).join(' '); }},
+  {name:'list_protocols', description:'List the saved protocols.', run: () => { const p = protocols(); return Object.keys(p).length ? Object.entries(p).map(([k, v]) => `${k}: ${v.steps.join('; ')}`).join('\n') : 'No protocols yet.'; }},
+  {name:'delete_protocol', description:'Delete a protocol.', parameters: S({name: str}, ['name']),
+   run: a => { const n = String(a.name || '').trim().toLowerCase().replace(/\s*protocol$/, ''); const p = protocols(); if(!p[n]) return 'No such protocol.'; delete p[n]; store.set('protocols', p); renderProtocols(); if(linked()) lkSend({t: 'protocol', name: n, steps: []}); return 'Deleted the ' + n + ' protocol.'; }},
+  {name:'open_on_phone', description:'Open a link or app page on the user\'s phone (when linked): "send this link to my phone", "open that on my phone", maps for directions, a video to watch in bed.', parameters: S({url: str, title: str}, ['url']),
+   run: a => { if(!linked()) return 'The phone is not linked yet: Settings, Phone link.'; let u = String(a.url || '').trim(); if(!/^https?:\/\//i.test(u)) u = 'https://' + u; lkSend({t: 'open', url: u, title: String(a.title || '')}); return 'Sent to the phone.'; }},
   {name:'world_clock', description:'Exact current time and date in other places. zones: IANA time zone names like "Asia/Tokyo", "Europe/London", "America/New_York".', parameters: S({zones:{type:'array', items: str}}, ['zones']),
    run: a => { const out = [], items = []; (a.zones || []).slice(0, 8).forEach(z => { try{ const f = new Intl.DateTimeFormat([], {timeZone: z, weekday:'short', hour:'numeric', minute:'2-digit'}).format(new Date());
        out.push(z + ': ' + f); items.push({label: z.split('/').pop().replace(/_/g, ' '), value: f}); }catch(e){ out.push(z + ': unknown zone'); } });
@@ -867,7 +898,7 @@ suggestions: 3 short follow-up requests the USER might say next (2 to 6 words ea
   try{ const j = JSON.parse(out); const f = j.facts; if(Array.isArray(f) && f.length && userText.length >= 12){ learnFacts(f.slice(0, 4)); diag('learned ' + f.length + ' fact(s)'); }
     if(Array.isArray(j.suggestions) && j.suggestions.length) showChips(j.suggestions.slice(0, 3).map(x => String(x).slice(0, 60)), 'Next'); }catch(e){}
 }
-const DEFAULT_CHIPS = ['Brief me', 'Camera mode', "What's the weather this week?", 'Help me focus for 25 minutes', 'I worked out today', 'Days until Christmas', 'Make a picture of a tiger on the moon', 'What time is it in Tokyo?'];
+const DEFAULT_CHIPS = ['Brief me', 'Activate study protocol', 'Graph y = x² − 4', "What's the weather this week?", 'Look at my screen', 'Days until Christmas', 'Make a picture of a tiger on the moon', 'Write an email to my teacher'];
 function showChips(list, label){ const q = $('#quick'); q.textContent = ''; if(label) q.appendChild(el('span', 'hud', label)).style.cssText = 'font-size:11px;color:var(--acc);align-self:center';
   list.forEach(t => { const b = el('button', '', t); b.onclick = () => { unlockSpeech(); convoOn = false; ask(t, false); }; q.appendChild(b); }); }
 function learnFacts(list, quiet){ const added = [], gone = memGone(); list.forEach(f => { f = String(f).trim().slice(0, 200);
@@ -1131,7 +1162,7 @@ async function camStart(){
   }catch(e){ $('#camNo').style.display = 'flex'; $('#camNo').textContent = e.name === 'NotAllowedError' ? 'Camera blocked. Click the camera icon in the address bar and allow it, then try again.' : 'No camera found, or another app is using it.'; }
 }
 /* agent mode: plan, work through the steps with tools, live checklist, then a result card */
-const AGENT_ALLOW = ['web_lookup', 'read_link', 'get_weather', 'calculate', 'world_clock', 'add_todo', 'list_todos', 'add_note', 'search_notes', 'add_countdown', 'list_countdowns', 'set_reminder', 'spending_summary', 'my_stats', 'habit_status', 'recall_conversations', 'remember'];
+const AGENT_ALLOW = ['web_lookup', 'read_link', 'get_weather', 'calculate', 'world_clock', 'add_todo', 'list_todos', 'add_note', 'search_notes', 'add_countdown', 'list_countdowns', 'set_reminder', 'spending_summary', 'my_stats', 'habit_status', 'recall_conversations', 'remember', 'run_code', 'summarize_video', 'plot_graph'];
 const AGENT_SYS = () => `You are the agent mode of JARVIS, a personal AI. You work autonomously on the user's goal and report back. Today is ${new Date().toLocaleString()}. What you know about the user: ${memory.join('; ') || 'nothing yet'}. Their open to-dos: ${todos.filter(t => !t.done).map(t => t.text).join('; ') || 'none'}.
 Method: 1) Call plan once with 3 to 6 concrete steps. 2) Work through them in order using the tools (web_lookup for anything current: prices, products, events, reviews; read_link for pages). After finishing each step call step_done with its index and a one-line finding. 3) Only add to-dos, notes, reminders or countdowns if the goal clearly asks for it. 4) Finish by calling finish with a title, a 1-2 sentence spoken summary, and sections (heading + text, plain text, concrete: names, prices, times, dates). Be efficient: no more than about 12 tool calls in total. Never ask the user questions; make sensible assumptions and state them in the result.`;
 const AGENT_TOOLS = [
@@ -1423,7 +1454,7 @@ function countUp(b, text){ const m = String(text).match(/^([^\d-]*)(-?[\d,]*\.?\
     b.textContent = m[1] + (m[2].includes(',') ? Math.round(v).toLocaleString() : v.toFixed(dec)) + m[3]; if(k < 1) requestAnimationFrame(f); })(t0); }
 function addCard(c, restoring){
   const card = el('div', 'card');
-  const KIND = {habits:'Habits', sources:'Sources', focus:'Focus mode', image:'Created image', stats:'Readout', list:'Brief', steps:'Procedure', compare:'Comparison', timeline:'Timeline', meters:'Analysis', note:'Notes', doc:'Document', quiz:'Quiz', flash:'Flashcards', music:'Now playing'};
+  const KIND = {habits:'Habits', sources:'Sources', focus:'Focus mode', image:'Created image', stats:'Readout', list:'Brief', steps:'Procedure', compare:'Comparison', timeline:'Timeline', meters:'Analysis', note:'Notes', doc:'Document', graph:'Graph', email:'Email draft', quiz:'Quiz', flash:'Flashcards', music:'Now playing'};
   card.appendChild(el('div', 'kind hud', KIND[c.kind] || 'Card')); card.appendChild(el('h3', '', c.title || '')); card.appendChild(el('div', 'sub', c.subtitle || ''));
   const it = Array.isArray(c.items) ? c.items.slice(0, 14) : [];
   if(c.kind === 'stats'){ const g = el('div', 'stats'); it.forEach(i => { const s = el('div', 'stat'), b = el('b'); restoring ? b.textContent = i.value || '' : countUp(b, i.value || ''); s.appendChild(b); s.appendChild(el('span', '', i.label || '')); g.appendChild(s); }); card.appendChild(g); }
@@ -1445,6 +1476,14 @@ function addCard(c, restoring){
   else if(c.kind === 'sources'){ const l = el('ul'); it.forEach(i => { const li = el('li'); const a = el('a', '', i.label || i.url); if(/^https:\/\//.test(i.url || '')) a.href = i.url; a.target = '_blank'; a.rel = 'noopener'; a.style.color = 'var(--acc)'; li.appendChild(a); l.appendChild(li); }); card.appendChild(l); }
   else if(c.kind === 'quiz') quizCard(card, (c.questions || []).slice(0, 15));
   else if(c.kind === 'flash') flashCard(card, (c.cards || []).slice(0, 40));
+  else if(c.kind === 'graph'){ const cv = el('canvas'); cv.width = 520; cv.height = 320; cv.style.cssText = 'width:100%;height:auto;border-radius:10px;background:rgba(0,0,0,.25);border:1px solid rgba(var(--acc-rgb),.2)';
+    card.appendChild(cv); requestAnimationFrame(() => drawGraph(cv, c)); }
+  else if(c.kind === 'email'){ const n = el('div', 'note'); n.style.cssText = 'white-space:pre-wrap;max-height:260px;overflow:auto;user-select:text'; n.textContent = (c.to ? 'To: ' + c.to + '\n\n' : '') + (c.text || ''); card.appendChild(n);
+    const row = el('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
+    const gm = el('a', 'act hud', '✉ Open in Gmail'); if(/^https:\/\/mail\.google\.com\//.test(c.url || '')) gm.href = c.url; gm.target = '_blank'; gm.rel = 'noopener';
+    const mt = el('a', 'act hud', 'Mail app'); mt.href = 'mailto:' + encodeURIComponent(c.to || '') + '?subject=' + encodeURIComponent(c.title || '') + '&body=' + encodeURIComponent(c.text || '');
+    const cp = el('button', 'act hud', '⧉ Copy'); cp.onclick = () => { try{ navigator.clipboard.writeText(c.text || ''); cp.textContent = '✓ Copied'; }catch(e){} };
+    row.appendChild(gm); row.appendChild(mt); row.appendChild(cp); card.appendChild(row); }
   else if(c.kind === 'doc'){ const txt = String(c.text || ''), n = el('div', 'note'); n.style.cssText = 'max-height:340px;overflow:auto;white-space:pre-wrap;user-select:text'; n.textContent = txt; card.appendChild(n);
     const row = el('div'); row.style.cssText = 'display:flex;gap:8px;margin-top:8px;flex-wrap:wrap';
     const cp = el('button', 'act hud', '⧉ Copy'); cp.onclick = () => { try{ navigator.clipboard.writeText(txt); cp.textContent = '✓ Copied'; }catch(e){} };
@@ -1714,15 +1753,18 @@ function lkDeliver(m){ if(!m || m.from === LK.me) return; const age = Date.now()
   if(m.t === 'presence' || m.t === 'hello'){ LK.peerVisible = m.visible !== false; LK.peerUse = Math.max(LK.peerUse, m.lastUse || 0);
     if(!LK.peerVisible && m.convo && m.convoAt > LK.lastUse && document.hidden) LK.pending = m; if(LK.peerVisible) LK.pending = null;
     if(m.t === 'hello'){ lkPresence(!document.hidden); lkMemSync(); } lkState(); return; }
+  if(m.t === 'protocol' && m.name){ const p = protocols(), n = String(m.name).toLowerCase().trim(); if((m.steps || []).length) p[n] = {steps: m.steps.slice(0, 12).map(String), at: Date.now()}; else delete p[n]; store.set('protocols', p); renderProtocols(); return; }
   if(m.t === 'mem' || m.t === 'memsync'){   // one memory across both devices; never stale
     if(m.t === 'mem'){ memForget(m.remove || [], true); (m.add || []).forEach(memUngone); learnFacts(m.add || [], true); }
     else { memForget((m.gone || []).filter(g => memory.some(x => x.toLowerCase() === g)), true); (m.gone || []).forEach(memGonePut); learnFacts(m.facts || [], true); }
     return; }
-  const maxAge = m.t === 'note' ? 30 * 60_000 : m.t === 'do' ? 5 * 60_000 : 3 * 60_000; if(age > maxAge) return;
+  const maxAge = m.t === 'note' || m.t === 'open' ? 30 * 60_000 : m.t === 'do' ? 5 * 60_000 : 3 * 60_000; if(age > maxAge) return;
   if(m.t === 'handoff'){ LK.peerVisible = false; lkImport(m.history); lkArrive(m.say || `I'm on your Chromebook now, ${cfg.name}.`); }
   else if(m.t === 'say'){ sfx.notify(); lkNotify('Jarvis', m.text); say(m.text); }
   else if(m.t === 'note'){ sfx.notify(); lkNotify(m.title || 'From your phone', m.text); showNote(m.title || 'From your phone', m.text); }
-  else if(m.t === 'do'){ ask(m.text, true); } }
+  else if(m.t === 'do'){ ask(m.text, true); }
+  else if(m.t === 'open' && /^https?:\/\//i.test(m.url || '')){ sfx.notify(); addCard({kind: 'sources', title: m.title || 'From your phone', items: [{label: m.title || m.url, url: m.url}]}); lkNotify('From your phone', m.title || m.url);
+    const w = openTab(m.url); say(w ? `Opened it, ${cfg.name}.` : `Your phone sent a link, ${cfg.name}. It's on a card: tap to open.`); } }
 function lkArrive(line){ sfx.wake(); voiceTurn = true; convoOn = true; lkNotify('Jarvis moved to your Chromebook', line); say(line); }
 function lkNotify(title, body){ if(!document.hidden) return; try{ if(Notification.permission === 'granted') new Notification(title, {body, icon: 'icon-192.png'}); }catch(e){} }
 function showNote(title, text){ const r = $('#reply'); typeId++; r.textContent = '📱 ' + title + ': ' + text; $('#heard').textContent = ''; }
@@ -1793,6 +1835,70 @@ function flashChip(){ const c = $('#cScreen'); if(!c) return; c.animate([{boxSha
 $('#cScreen').onclick = async () => { unlockSpeech(); if(scr.stream){ screenStop(); say(`I've stopped looking at your screen, ${cfg.name}.`); return; }
   if(await screenStart(false)) say(`I can see your screen now, ${cfg.name}. Ask me about anything on it.`); else if(scr.why) say(scr.why); };
 addEventListener('keydown', e => { if(e.ctrlKey && e.shiftKey && e.code === 'KeyS'){ e.preventDefault(); $('#cScreen').click(); } });
+/* ---------- new abilities: sandboxed code, graphs, video, protocols ---------- */
+// opens a new tab; returns null only when the browser really blocked it (the 'noopener' flag would always return null)
+function openTab(u){ try{ const w = window.open(u, '_blank'); if(w){ try{ w.opener = null; }catch(e){} } return w; }catch(e){ return null; } }
+const SANDBOX_SRC = `self.fetch = undefined; self.XMLHttpRequest = undefined; self.WebSocket = undefined; self.EventSource = undefined; self.importScripts = undefined; self.indexedDB = undefined; self.caches = undefined;
+  const out = [], fmt = v => typeof v === 'string' ? v : (() => { try{ return JSON.stringify(v); }catch(e){ return String(v); } })();
+  console.log = console.info = console.warn = console.error = (...a) => out.push(a.map(fmt).join(' '));
+  const AsyncFn = Object.getPrototypeOf(async function(){}).constructor;
+  self.onmessage = async e => { try{ const r = await new AsyncFn(e.data)(); if(r !== undefined) out.push('=> ' + fmt(r)); self.postMessage({ok: true, out: out.join('\\n')}); }
+    catch(err){ self.postMessage({ok: false, out: out.join('\\n'), err: String(err && err.message || err)}); } };`;
+let sandboxUrl = null;
+function runCode(code){ return new Promise(ok => { let w;
+  try{ sandboxUrl = sandboxUrl || URL.createObjectURL(new Blob([SANDBOX_SRC], {type: 'text/javascript'})); w = new Worker(sandboxUrl); }catch(e){ ok('Sandbox unavailable: ' + e.message); return; }
+  const timer = setTimeout(() => { w.terminate(); ok('Stopped: the code ran longer than 4 seconds.'); }, 4000);
+  w.onmessage = e => { clearTimeout(timer); w.terminate(); const d = e.data || {}, o = String(d.out || '').slice(0, 4000);
+    ok(d.ok ? (o || '(no output: use console.log or return)') : 'Error: ' + d.err + (o ? '\nOutput before the error:\n' + o : '')); };
+  w.onerror = e => { clearTimeout(timer); w.terminate(); if(e.preventDefault) e.preventDefault(); ok('Error: ' + (e.message || 'syntax error')); };
+  w.postMessage(code); }); }
+const MATH_OK = /^[\sx0-9.+\-*/^(),]*$/;
+const MATH_NAMES = {sin: 'Math.sin', cos: 'Math.cos', tan: 'Math.tan', asin: 'Math.asin', acos: 'Math.acos', atan: 'Math.atan', sqrt: 'Math.sqrt', abs: 'Math.abs', log: 'Math.log10', ln: 'Math.log', exp: 'Math.exp', pi: 'Math.PI', e: 'Math.E', floor: 'Math.floor', ceil: 'Math.ceil', round: 'Math.round', min: 'Math.min', max: 'Math.max', pow: 'Math.pow'};
+function mathFn(expr){ let s = String(expr).toLowerCase().replace(/²/g, '^2').replace(/³/g, '^3').replace(/[−–]/g, '-').replace(/×/g, '*').replace(/÷/g, '/').replace(/^\s*(?:y|f\(x\))\s*=\s*/, '').replace(/\s+/g, ' ');
+  const left = s.replace(/[a-z]+/g, w => w === 'x' || MATH_NAMES[w] ? ' ' : '#'); if(/#/.test(left) || !MATH_OK.test(left.replace(/ /g, ''))) return null;
+  s = s.replace(/(\d)([a-z(])/g, '$1*$2').replace(/\)(x|\d|\()/g, ')*$1').replace(/x\(/g, 'x*(').replace(/\^/g, '**').replace(/[a-z]+/g, w => w === 'x' ? 'x' : MATH_NAMES[w]);
+  try{ const f = new Function('x', 'return ' + s + ';'); f(1); return f; }catch(e){ return null; } }
+function drawGraph(cv, c){ const W = cv.width, H = cv.height, g = cv.getContext('2d'), pad = 34; const fns = (c.fns || []).map(mathFn).filter(Boolean);
+  const xmin = c.xmin, xmax = c.xmax > c.xmin ? c.xmax : c.xmin + 10; let ys = [];
+  fns.forEach(f => { for(let i = 0; i <= 200; i++){ const y = f(xmin + (xmax - xmin) * i / 200); if(isFinite(y)) ys.push(y); } }); if(c.data) ys = ys.concat(c.data.y.filter(isFinite));
+  ys.sort((a, b) => a - b); let ymin = ys.length ? ys[Math.floor(ys.length * .02)] : -10, ymax = ys.length ? ys[Math.ceil(ys.length * .98) - 1] : 10; if(ymax - ymin < 1e-9){ ymin -= 1; ymax += 1; } const m = (ymax - ymin) * .08; ymin -= m; ymax += m;
+  if(c.data){ const dx = c.data.x.filter(isFinite); if(dx.length && !(c.fns || []).length){ const lo = Math.min(...dx), hi = Math.max(...dx), pd = (hi - lo || 1) * .06; c.xmin = lo - pd; c.xmax = hi + pd; } }
+  const X0 = c.data && !(c.fns || []).length ? c.xmin : xmin, X1 = c.data && !(c.fns || []).length ? (c.xmax > c.xmin ? c.xmax : c.xmin + 1) : xmax;
+  const px = x => pad + (x - X0) / (X1 - X0) * (W - pad * 1.5), py = y => H - pad - (y - ymin) / (ymax - ymin) * (H - pad * 1.6);
+  const css = getComputedStyle(document.documentElement), acc = css.getPropertyValue('--acc').trim() || '#38d6ff';
+  g.clearRect(0, 0, W, H); g.font = '11px ui-monospace, monospace'; g.lineWidth = 1;
+  const step = v => { const r = Math.pow(10, Math.floor(Math.log10(v / 6))); return [1, 2, 5, 10].map(k => k * r).find(k => v / k <= 8); };
+  const sx = step(X1 - X0), sy = step(ymax - ymin);
+  g.strokeStyle = 'rgba(255,255,255,.07)'; g.fillStyle = 'rgba(255,255,255,.5)';
+  for(let x = Math.ceil(X0 / sx) * sx; x <= X1; x += sx){ g.beginPath(); g.moveTo(px(x), pad * .6); g.lineTo(px(x), H - pad); g.stroke(); g.fillText(+x.toFixed(6) + '', px(x) - 6, H - pad + 14); }
+  for(let y = Math.ceil(ymin / sy) * sy; y <= ymax; y += sy){ g.beginPath(); g.moveTo(pad, py(y)); g.lineTo(W - pad * .5, py(y)); g.stroke(); g.fillText(+y.toFixed(6) + '', 2, py(y) + 4); }
+  g.strokeStyle = 'rgba(255,255,255,.35)'; if(X0 < 0 && X1 > 0){ g.beginPath(); g.moveTo(px(0), pad * .6); g.lineTo(px(0), H - pad); g.stroke(); } if(ymin < 0 && ymax > 0){ g.beginPath(); g.moveTo(pad, py(0)); g.lineTo(W - pad * .5, py(0)); g.stroke(); }
+  const cols = [acc, '#ffb347', '#7CFFB2', '#ff6b9a', '#c39bff'];
+  fns.forEach((f, k) => { g.strokeStyle = cols[k % cols.length]; g.lineWidth = 2.2; g.beginPath(); let on = false;
+    for(let i = 0; i <= 600; i++){ const x = X0 + (X1 - X0) * i / 600, y = f(x); if(!isFinite(y) || y < ymin - (ymax - ymin) || y > ymax + (ymax - ymin)){ on = false; continue; } on ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)); on = true; } g.stroke(); });
+  if(c.data){ const col = cols[fns.length % cols.length]; g.strokeStyle = col; g.globalAlpha = .45; g.lineWidth = 1.5; g.beginPath(); c.data.x.forEach((x, i) => { const y = c.data.y[i]; if(isFinite(x) && isFinite(y)) i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y)); }); g.stroke(); g.globalAlpha = 1;
+    g.fillStyle = col; c.data.x.forEach((x, i) => { const y = c.data.y[i]; if(isFinite(x) && isFinite(y)){ g.beginPath(); g.arc(px(x), py(y), 3.2, 0, 7); g.fill(); } }); }
+  let ly = 14; (c.fns || []).forEach((f, k) => { g.fillStyle = cols[k % cols.length]; g.fillText('y = ' + f, W - 170, ly); ly += 14; }); if(c.data){ g.fillStyle = cols[fns.length % cols.length]; g.fillText('● ' + c.data.label, W - 170, ly); } }
+async function videoAsk(url, question){ const k = keys(); if(!k.gemini) return 'Watching videos needs a Gemini key (Groq cannot watch videos).';
+  const id = (url.match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/) || [])[1]; if(!id) return 'That is not a YouTube link I can open. Ask the user for the video link.';
+  const uri = 'https://www.youtube.com/watch?v=' + id; let last;
+  for(const m of (await geminiModels(k.gemini).catch(() => ['gemini-2.5-flash'])).slice(0, 3)) try{
+    const body = {contents: [{role: 'user', parts: [{file_data: {file_uri: uri}}, {text: question + '\nWrite for being read aloud: plain sentences, no markdown.'}]}], generationConfig: Object.assign({maxOutputTokens: 1800}, thinkCfg(m, 'low'))};
+    const j = await http(G + 'models/' + m + ':generateContent?key=' + encodeURIComponent(k.gemini), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const t = (((j.candidates || [])[0] || {}).content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+    if(t){ addCard({kind: 'doc', title: 'Video notes', text: t + '\n\n' + uri}); return t; }
+  }catch(e){ last = e; if(e.code === 400) break; }
+  return 'Could not watch that video' + (last && last.code === 400 ? ' (it may be private, age-restricted or too long).' : '.') ; }
+const PROTOCOL_DEFAULTS = {
+  'study': {steps: ['open YouTube with a lofi study music search', 'start a 25 minute focus session', 'read me my todo list'], at: 0},
+  'good night': {steps: ['tell me tomorrow\'s weather briefly', 'read me my todo list for tomorrow', 'say good night'], at: 0},
+  'morning': {steps: ['give me my morning briefing'], at: 0},
+  'house party': {steps: ['open YouTube with a party playlist search', 'tell me a fun fact to start the party'], at: 0}};
+function protocols(){ let p = store.get('protocols', null); if(!p){ p = JSON.parse(JSON.stringify(PROTOCOL_DEFAULTS)); store.set('protocols', p); } return p; }
+function renderProtocols(){ const box = $('#protoList'); if(!box) return; box.textContent = ''; const p = protocols();
+  Object.entries(p).forEach(([k, v]) => { const row = el('div', 'proto'); const b = el('button', 'hud', '▶ ' + k); b.onclick = () => { unlockSpeech(); $('#sheet').classList.remove('open'); ask('activate ' + k + ' protocol', false); };
+    const d = el('span', 'small', v.steps.join(' · ')); const x = el('button', 'x', '✕'); x.setAttribute('aria-label', 'Delete'); x.onclick = () => { const q = protocols(); delete q[k]; store.set('protocols', q); renderProtocols(); if(linked()) lkSend({t: 'protocol', name: k, steps: []}); };
+    row.appendChild(b); row.appendChild(d); row.appendChild(x); box.appendChild(row); }); }
 /* ---------- quick prompts ---------- */
 showChips(DEFAULT_CHIPS);
 
@@ -1807,7 +1913,7 @@ function fillVoices(){ const s = $('#oVoice'); s.textContent = ''; const add = (
   s.value = cfg.voice; if(s.value !== cfg.voice) s.value = 'kokoro:bm_george'; }
 $('#vTrain').onclick = () => { if(!K.ready){ vStatus("George's voice is still loading. Try again in a moment."); loadKokoro(); return; }
   vStatus('George is practising his common lines so they play instantly. Leave this open, or plug in and he carries on by himself.'); kTrain(true); };
-setTimeout(trainLabel, 1500);
+setTimeout(trainLabel, 1500); setTimeout(renderProtocols, 500);
 $('#oVoice').onchange = e => { cfg.voice = e.target.value; save(); unlockSpeech(); stopSpeaking();
   if(cfg.voice.startsWith('kokoro:')){ if(K.ready){ say(`Voice updated, ${cfg.name}.`); kPrewarm(); } else { loadKokoro().then(() => { if(K.ready) say(`Voice updated, ${cfg.name}.`); }); } }
   };
@@ -1869,7 +1975,7 @@ setInterval(async () => {
   finally{ thinkingNow = false; } }, 60000);
 window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {thoughtDue, thoughtMark, thinkUp});
 window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {proCheck, get todos(){ return todos; }, day, diaryLog, diaryRecall, diaryRange});
-window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {get clips(){ return clips; }, loadClips, clip, LK, lkSet, lkSend, lkDeliver, linkAct, linkStrip, linkCommand, learn: learnFacts, get history(){ return history; }});
+window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {runTool, mathFn, protocols, get clips(){ return clips; }, loadClips, clip, LK, lkSet, lkSend, lkDeliver, linkAct, linkStrip, linkCommand, learn: learnFacts, get history(){ return history; }});
 /* daily autopilot: morning and evening briefings */
 function wearFor(highStr, rainStr){ const h = parseFloat(highStr), c = /F/.test(highStr) ? (h - 32) / 1.8 : h; if(isNaN(c)) return '';
   let w = c < 5 ? 'Wrap up: a heavy coat, hat and gloves.' : c < 12 ? 'Wear a warm coat.' : c < 18 ? 'A jacket or hoodie should do.' : c < 27 ? 'T-shirt weather, maybe a light layer.' : 'Light clothes, and drink plenty of water.';
