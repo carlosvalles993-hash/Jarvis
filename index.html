@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @keyframes in{to{opacity:1}}
 </style>
 <div id="boot"><div>
-  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v8.1</p>
+  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v8.2</p>
   <button id="power" class="hud" aria-label="Power on Jarvis"><span>Power</span><span>on</span></button>
   <div id="bootlog" class="mono" aria-live="polite"></div>
 </div></div>
@@ -274,6 +274,9 @@ body[data-state=listen] .br,body[data-state=think] .br,body[data-state=speak] .b
 </div></div>
 <div id="sheet" role="dialog" aria-label="Settings"><div class="in">
   <h2 class="hud">Settings</h2>
+  <h3 class="hud">Study library</h3>
+  <div class="small">Every PDF or text file you give him is kept here, so you can ask about it or get quizzed later: "what does my chemistry worksheet say about moles?"</div>
+  <div id="libList"></div>
   <h3 class="hud">Protocols</h3>
   <div class="small">Routines he runs when you say "<i>name</i> protocol". Make new ones by asking: "create a gaming protocol that opens YouTube and sets a 1 hour timer".</div>
   <div id="protoList"></div>
@@ -612,7 +615,7 @@ function system(){
   return `You are JARVIS, the user's personal AI, running in a holographic HUD on their Chromebook. Personality: ${MODES[cfg.mode][1]}. Address the user as "${cfg.name}" naturally, about once per reply.
 Your text is SPOKEN ALOUD: plain sentences, no markdown, no lists, no emojis, no URLs. ${DEPTH[cfg.depth]}
 ${diaryPrompt()}\nFor questions about past chats use recall_conversations. When the user mentions a person in their life (friend, teacher, family) or a preference, remember it with the remember tool.\nStart every reply with a short first sentence of just a few words, so your voice can begin straight away.\n${deepNow ? 'This question needs real reasoning: work it out carefully and check your answer first. Give the answer first, then the key reasons or steps in a few spoken sentences (up to about eight). For anything long to keep (an essay, notes, code) use write_document.\n' : 'For anything long to keep (an essay, story, notes, code) use write_document and only summarise it aloud.\n'}${scr.stream ? 'The user is sharing their screen with you: when they ask about something on it, a screenshot is attached to their message.\n' : ''}${linkPrompt()}How to be brilliant: work out what the user really wants, including the goal behind the words, and do the whole job. If a request has several parts, do every part (call several tools). If something is ambiguous but harmless, pick the most likely meaning, do it, and mention your assumption in a few words. If a tool fails, try another way before giving up. Never invent facts, numbers, quotes, links or events; if you can't check something, say so briefly. For exact maths, money, dates, statistics or anything that must be right, use calculate or run_code and check your answer. Be specific: real names, numbers and times. End with at most one useful offer of a next step, only when it genuinely helps.
-Abilities: plot_graph for graphs and homework functions; summarize_video for any YouTube link or "summarise this video"; compose_email for emails (it opens a draft; never say it was sent); create_protocol / run_protocol for routines ("study protocol", "activate house party"); open_site for websites; write_document for long writing; open_on_phone to send a link to the phone.
+Abilities: search_library for anything about the user's own notes, worksheets or uploaded documents (then answer or quiz from them); plot_graph for graphs and homework functions; summarize_video for any YouTube link or "summarise this video"; compose_email for emails (it opens a draft; never say it was sent); create_protocol / run_protocol for routines ("study protocol", "activate house party"); open_site for websites; write_document for long writing; open_on_phone to send a link to the phone.
 Feel alive: vary how you start replies (never open two replies the same way), bring up something you remember about the user when it genuinely fits, notice the time of day or day of week now and then, and celebrate their wins. Have opinions when asked.
 Never read a card out in full; just mention it ("the details are on screen").
 Habits: log_habit when they say they did something they track (workout, reading, practice), habit_status for streaks. Countdowns: add_countdown / list_countdowns. world_clock for times elsewhere (never guess time zones in your head). If they attach a document, answer from it.
@@ -689,6 +692,11 @@ const TOOLS = [
      const w = openTab(u); addCard({kind: 'sources', title: a.name || 'Opened', items: [{label: a.name || u, url: u}]}); return w === null ? 'The browser blocked the new tab: the link is on a card the user can tap.' : 'Opened ' + (a.name || u) + '.'; }},
   {name:'write_document', description:'Write a full document the user can keep: an essay, story, letter, email, report, study notes, a script or code. Put the COMPLETE text in content (it is shown on screen with Copy, Download and Send-to-phone buttons). Then say only a one or two sentence summary aloud.', parameters: S({title: str, content: str}, ['title', 'content']),
    run: a => { addCard({kind: 'doc', title: a.title || 'Document', text: String(a.content || '')}); return 'Shown on screen with copy and download buttons. Now give a one or two sentence spoken summary; do not read it out.'; }},
+  {name:'search_library', description:'Search the documents the user has given you (class notes, worksheets, PDFs, study guides) and get the most relevant passages. Use it BEFORE answering any question about "my notes", "my document", "the worksheet", "my study guide", a class topic they uploaded, or to make a quiz from their material. Answer from the passages and say which document.', parameters: S({query: str, document: str}, ['query']),
+   run: async a => { const r = await libSearch(String(a.query || ''), a.document); if(!r) return 'The library is empty: ask the user to attach their notes or PDF with the paperclip.';
+     if(!r.top.length) return 'Nothing matched. Documents: ' + r.docs.map(d => d.title).join(', ') + '.'; bump('library');
+     return r.top.map(x => `[${x.d}, part ${x.i + 1}]\n${x.c}`).join('\n\n---\n\n'); }},
+  {name:'list_library', description:'List the documents in the user\'s study library.', run: async () => { const all = await libAll(); return all.length ? all.map(d => d.title + ' (about ' + Math.max(1, Math.round(d.chars / 1800)) + ' pages)').join('; ') : 'The library is empty.'; }},
   {name:'run_code', description:'Run JavaScript in a safe sandbox (no internet, 4 second limit) and get the exact output. Use it for anything that must be exactly right: multi-step maths, money, compound interest, statistics, date maths ("how many days until…"), unit conversions, sorting or counting data, puzzles, checking an answer. Print results with console.log() or return a value.', parameters: S({code: str}, ['code']),
    run: async a => runCode(String(a.code || ''))},
   {name:'plot_graph', description:'Draw a graph on screen: maths functions of x (like "x^2 - 3", "sin(x)", "2*x+1") and/or data points. Use for "graph/plot/sketch", homework, or showing trends.', parameters: S({title: str, functions: {type: 'array', items: str}, xmin: {type: 'number'}, xmax: {type: 'number'}, data_label: str, data_x: {type: 'array', items: {type: 'number'}}, data_y: {type: 'array', items: {type: 'number'}}}, ['title']),
@@ -1162,7 +1170,7 @@ async function camStart(){
   }catch(e){ $('#camNo').style.display = 'flex'; $('#camNo').textContent = e.name === 'NotAllowedError' ? 'Camera blocked. Click the camera icon in the address bar and allow it, then try again.' : 'No camera found, or another app is using it.'; }
 }
 /* agent mode: plan, work through the steps with tools, live checklist, then a result card */
-const AGENT_ALLOW = ['web_lookup', 'read_link', 'get_weather', 'calculate', 'world_clock', 'add_todo', 'list_todos', 'add_note', 'search_notes', 'add_countdown', 'list_countdowns', 'set_reminder', 'spending_summary', 'my_stats', 'habit_status', 'recall_conversations', 'remember', 'run_code', 'summarize_video', 'plot_graph'];
+const AGENT_ALLOW = ['web_lookup', 'read_link', 'get_weather', 'calculate', 'world_clock', 'add_todo', 'list_todos', 'add_note', 'search_notes', 'add_countdown', 'list_countdowns', 'set_reminder', 'spending_summary', 'my_stats', 'habit_status', 'recall_conversations', 'remember', 'run_code', 'summarize_video', 'plot_graph', 'search_library', 'list_library'];
 const AGENT_SYS = () => `You are the agent mode of JARVIS, a personal AI. You work autonomously on the user's goal and report back. Today is ${new Date().toLocaleString()}. What you know about the user: ${memory.join('; ') || 'nothing yet'}. Their open to-dos: ${todos.filter(t => !t.done).map(t => t.text).join('; ') || 'none'}.
 Method: 1) Call plan once with 3 to 6 concrete steps. 2) Work through them in order using the tools (web_lookup for anything current: prices, products, events, reviews; read_link for pages). After finishing each step call step_done with its index and a one-line finding. 3) Only add to-dos, notes, reminders or countdowns if the goal clearly asks for it. 4) Finish by calling finish with a title, a 1-2 sentence spoken summary, and sections (heading + text, plain text, concrete: names, prices, times, dates). Be efficient: no more than about 12 tool calls in total. Never ask the user questions; make sensible assumptions and state them in the result.`;
 const AGENT_TOOLS = [
@@ -1388,7 +1396,8 @@ function setDoc(file){ const name = file.name || 'document', pdf = file.type ===
   if(file.size > 15e6){ say(`That file is too big for me, ${cfg.name}. Keep it under 15 megabytes.`); return; }
   const fr = new FileReader();
   fr.onload = () => { pendingImg = pdf ? {mime: 'application/pdf', b64: String(fr.result).split(',')[1], doc: name} : {text: String(fr.result).slice(0, 40000), doc: name};
-    $('#imgChip img').style.display = 'none'; $('#imgChip span').textContent = '📄 ' + name + ' attached: ask about it (or just press Enter for a summary)'; $('#imgChip').style.display = 'flex'; $('#ask').focus(); diag('document attached · ' + name); };
+    $('#imgChip img').style.display = 'none'; $('#imgChip span').textContent = '📄 ' + name + ' attached: ask about it (or just press Enter for a summary)'; $('#imgChip').style.display = 'flex'; $('#ask').focus(); diag('document attached · ' + name);
+    libKeep(name, pdf ? null : String(fr.result), pdf ? String(fr.result).split(',')[1] : null); };
   pdf ? fr.readAsDataURL(file) : fr.readAsText(file); }
 function clearImg(){ pendingImg = null; $('#imgChip').style.display = 'none'; }
 $('#clip').onclick = () => $('#file').click(); $('#file').onchange = e => { setImg(e.target.files[0]); e.target.value = ''; }; $('#imgX').onclick = clearImg;
@@ -1514,7 +1523,7 @@ function flashCard(card, cs){ const box = el('div', 'fc'); card.appendChild(box)
 $('#clearCards').addEventListener('click', () => { $('#cards').textContent = ''; $('#noCards').style.display = ''; store.set('cards', []); });
 
 /* ---------- to-do ---------- */
-function saveTodos(){ store.set('todos', todos); renderTodos(); }
+function saveTodos(raw){ if(!raw) lsStamp('todos', store.get('todos', []), todos); store.set('todos', todos); renderTodos(); }
 function markTodos(match, fn, verb){ const w = String(match).toLowerCase(); let n = 0; todos.forEach(t => { if(t.text.toLowerCase().includes(w)){ fn(t); n++; } }); saveTodos(); return n ? verb + ' ' + n + '.' : 'No task matches "' + match + '".'; }
 function renderTodos(){ const box = $('#todos'); box.textContent = ''; const open = todos.filter(t => !t.done).length; $('#tdCount').textContent = todos.length ? open + ' open' : '';
   if(!todos.length){ box.appendChild(el('div', 'empty', 'Nothing on the list. Say “add math homework to my list”.')); return; }
@@ -1524,7 +1533,26 @@ function renderTodos(){ const box = $('#todos'); box.textContent = ''; const ope
 $('#tdForm').addEventListener('submit', e => { e.preventDefault(); const v = $('#tdNew').value.trim(); if(v){ todos.push({id: Date.now(), text: v, due: '', done: false}); saveTodos(); } $('#tdNew').value = ''; });
 
 /* ---------- notes ---------- */
-function saveNotes(){ notes = notes.slice(0, 200); store.set('notes', notes); renderNotes(); }
+function saveNotes(raw){ notes = notes.slice(0, 200); if(!raw) lsStamp('notes', store.get('notes', []), notes); store.set('notes', notes); renderNotes(); }
+/* ---------- list sync: one to-do list and one set of notes on the phone and the Chromebook ----------
+   every item carries m (when it last changed); deleted items leave a dated marker so a sync never brings them back. Same rules as ListSync.java. */
+const lsKey = o => String(o.text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const lsSig = (kind, o) => kind === 'todos' ? lsKey(o) + '|' + !!o.done + '|' + (o.due || '') : lsKey(o);
+const lsGone = kind => store.get(kind + '_gone', {});
+function lsSaveGone(kind, g){ const k = Object.keys(g); if(k.length > 200) k.sort((a, b) => g[a] - g[b]).slice(0, k.length - 200).forEach(x => delete g[x]); store.set(kind + '_gone', g); }
+function lsStamp(kind, before, after){ const now = Date.now(), old = new Map(before.map(o => [lsKey(o), o])), g = lsGone(kind), keep = new Set(); let changed = false;
+  after.forEach(o => { const k = lsKey(o); keep.add(k); const was = old.get(k); if(!was || lsSig(kind, was) !== lsSig(kind, o)){ o.m = now; changed = true; delete g[k]; } else if(!o.m && was.m) o.m = was.m; });
+  old.forEach((o, k) => { if(!keep.has(k)){ g[k] = now; changed = true; } }); lsSaveGone(kind, g); if(changed) lsSoon(kind); }
+const lsTimers = {};
+function lsSoon(kind){ if(typeof linked !== 'function' || !linked()) return; clearTimeout(lsTimers[kind]); lsTimers[kind] = setTimeout(() => lsSend(kind), 1500); }
+function lsSend(kind){ if(!linked()) return; lkSend({t: kind, items: (kind === 'todos' ? todos : notes).map(o => kind === 'todos' ? {text: o.text, due: o.due || '', done: !!o.done, m: o.m || 0} : {text: o.text, at: o.at || '', m: o.m || 0}), gone: lsGone(kind)}); }
+function lsMerge(kind, remote, rg){ const g = lsGone(kind); Object.entries(rg || {}).forEach(([k, t]) => { if(t > (g[k] || 0)) g[k] = t; });
+  const out = new Map((kind === 'todos' ? todos : notes).map(o => [lsKey(o), o])); let changed = false;
+  (remote || []).forEach(o => { const k = lsKey(o), m = o.m || 0; if(!k || (k in g && g[k] >= m)) return; const mine = out.get(k);
+    if(!mine || (m > (mine.m || 0) && lsSig(kind, mine) !== lsSig(kind, o))){ out.set(k, kind === 'todos' ? {id: mine ? mine.id : Date.now() + Math.random(), text: String(o.text).slice(0, 140), due: o.due || '', done: !!o.done, m} : {text: String(o.text).slice(0, 1000), at: o.at || new Date().toISOString(), m}); changed = true; } });
+  out.forEach((o, k) => { if(k in g && g[k] >= (o.m || 0)){ out.delete(k); changed = true; } });
+  lsSaveGone(kind, g); if(!changed) return false;
+  if(kind === 'todos'){ todos = [...out.values()]; saveTodos(true); } else { notes = [...out.values()].sort((a, b) => String(b.at).localeCompare(String(a.at))); saveNotes(true); } tags(); return true; }
 function renderNotes(){ const box = $('#notes'); box.textContent = ''; $('#nCount').textContent = notes.length ? String(notes.length) : '';
   if(!notes.length){ box.appendChild(el('div', 'empty', 'Say “take a note: locker code 2417”.')); return; }
   notes.slice(0, 30).forEach(n => { const r = el('div', 'todo'); const t = el('span', '', n.text); t.title = new Date(n.at).toLocaleString(); r.appendChild(t);
@@ -1752,7 +1780,8 @@ function lkListen(){ if(LK.es){ LK.es.close(); LK.es = null; } if(!linked() || !
 function lkDeliver(m){ if(!m || m.from === LK.me) return; const age = Date.now() - (m.ts || 0); LK.peerSeen = Date.now();
   if(m.t === 'presence' || m.t === 'hello'){ LK.peerVisible = m.visible !== false; LK.peerUse = Math.max(LK.peerUse, m.lastUse || 0);
     if(!LK.peerVisible && m.convo && m.convoAt > LK.lastUse && document.hidden) LK.pending = m; if(LK.peerVisible) LK.pending = null;
-    if(m.t === 'hello'){ lkPresence(!document.hidden); lkMemSync(); } lkState(); return; }
+    if(m.t === 'hello'){ lkPresence(!document.hidden); lkMemSync(); lsSend('todos'); lsSend('notes'); } lkState(); return; }
+  if(m.t === 'todos' || m.t === 'notes'){ lsMerge(m.t, m.items, m.gone); return; }
   if(m.t === 'protocol' && m.name){ const p = protocols(), n = String(m.name).toLowerCase().trim(); if((m.steps || []).length) p[n] = {steps: m.steps.slice(0, 12).map(String), at: Date.now()}; else delete p[n]; store.set('protocols', p); renderProtocols(); return; }
   if(m.t === 'mem' || m.t === 'memsync'){   // one memory across both devices; never stale
     if(m.t === 'mem'){ memForget(m.remove || [], true); (m.add || []).forEach(memUngone); learnFacts(m.add || [], true); }
@@ -1792,7 +1821,7 @@ function linkCommand(text){ const s = text.toLowerCase();
   convoOn = false; return `Moving to your phone, ${cfg.name}.`; }
 function lkState(){ const st = $('#lkState'); if(!st) return; const c = lkCode();
   st.textContent = !c ? 'Not linked.' : `Linked · code ${c} · ` + (lkPeerAround() ? 'phone online' : 'phone not seen yet') + (LK.es && LK.es.readyState === 1 ? '' : ' · connecting…'); }
-async function lkSet(code){ store.set('link_code', code ? lkPretty(code) : ''); await lkPrep(); lkListen(); lkState(); if(code){ lkSend({t: 'hello', name: 'chromebook', visible: true, lastUse: LK.lastUse}); lkMemSync(); try{ if(Notification.permission === 'default') Notification.requestPermission(); }catch(e){} } }
+async function lkSet(code){ store.set('link_code', code ? lkPretty(code) : ''); await lkPrep(); lkListen(); lkState(); if(code){ lkSend({t: 'hello', name: 'chromebook', visible: true, lastUse: LK.lastUse}); lkMemSync(); lsSend('todos'); lsSend('notes'); try{ if(Notification.permission === 'default') Notification.requestPermission(); }catch(e){} } }
 $('#lkCode').value = lkCode();
 $('#lkNew').onclick = () => { $('#lkCode').value = lkNewCode(); $('#lkState').textContent = 'Type this code on your phone (Settings → Link Chromebook), then press Link here.'; };
 $('#lkSave').onclick = async () => { const c = $('#lkCode').value; if(!lkValid(c)){ $('#lkState').textContent = "That code doesn't look right: it's 16 letters and numbers."; return; }
@@ -1899,6 +1928,36 @@ function renderProtocols(){ const box = $('#protoList'); if(!box) return; box.te
   Object.entries(p).forEach(([k, v]) => { const row = el('div', 'proto'); const b = el('button', 'hud', '▶ ' + k); b.onclick = () => { unlockSpeech(); $('#sheet').classList.remove('open'); ask('activate ' + k + ' protocol', false); };
     const d = el('span', 'small', v.steps.join(' · ')); const x = el('button', 'x', '✕'); x.setAttribute('aria-label', 'Delete'); x.onclick = () => { const q = protocols(); delete q[k]; store.set('protocols', q); renderProtocols(); if(linked()) lkSend({t: 'protocol', name: k, steps: []}); };
     row.appendChild(b); row.appendChild(d); row.appendChild(x); box.appendChild(row); }); }
+/* ---------- study library: documents you give him are kept, so he can answer and quiz you from them later ---------- */
+function libDb(){ return new Promise(ok => { try{ const r = indexedDB.open('jarvis-library', 1); r.onupgradeneeded = () => r.result.createObjectStore('docs', {keyPath: 'id'}); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); }catch(e){ ok(null); } }); }
+async function libAll(){ const db = await libDb(); if(!db) return []; return new Promise(ok => { const r = db.transaction('docs').objectStore('docs').getAll(); r.onsuccess = () => ok(r.result || []); r.onerror = () => ok([]); }); }
+async function libPut(d){ const db = await libDb(); if(!db) return; return new Promise(ok => { const t = db.transaction('docs', 'readwrite'); t.objectStore('docs').put(d); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
+async function libDel(id){ const db = await libDb(); if(!db) return; return new Promise(ok => { const t = db.transaction('docs', 'readwrite'); t.objectStore('docs').delete(id); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
+async function libKeep(name, text, pdfB64){ if(store.get('library_on', true) === false) return;
+  if(!text && pdfB64){ const k = keys(); if(!k.gemini) return;   // PDFs: Gemini reads the text out once, in the background
+    try{ const m = (await geminiModels(k.gemini))[0]; const j = await http(G + 'models/' + m + ':generateContent?key=' + encodeURIComponent(k.gemini), {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({contents: [{role: 'user', parts: [{inline_data: {mime_type: 'application/pdf', data: pdfB64}}, {text: 'Transcribe all the text of this document in reading order as plain text (keep headings and lists, describe any diagram in one line in [brackets]). No commentary. Up to 40000 characters.'}]}], generationConfig: Object.assign({maxOutputTokens: 12000}, thinkCfg(m, 'minimal'))})});
+      text = (((j.candidates || [])[0] || {}).content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim(); }catch(e){ diag('library: could not read the PDF'); return; } }
+  text = String(text || '').trim().slice(0, 60000); if(text.length < 40) return;
+  const all = await libAll(), same = all.find(d => d.title === name); await libPut({id: same ? same.id : 'd' + Date.now(), title: name, text, added: Date.now(), chars: text.length});
+  diag('library · saved ' + name); renderLibrary(); }
+function libChunks(d){ const out = [], parts = d.text.split(/\n\s*\n/); let cur = '';
+  for(const p of parts){ if((cur + '\n\n' + p).length > 900 && cur){ out.push(cur); cur = ''; } cur = cur ? cur + '\n\n' + p : p; while(cur.length > 1400){ out.push(cur.slice(0, 1200)); cur = cur.slice(1100); } }
+  if(cur) out.push(cur); return out; }
+const STOPW = new Set('the a an and or of to in on for is are was were be it this that with as at by from what which who how why when about my me i you your do does did can could should would'.split(' '));
+const libWords = t => (String(t).toLowerCase().match(/[a-z0-9]{2,}/g) || []).filter(w => !STOPW.has(w));
+async function libSearch(query, docName){ const docs = (await libAll()).filter(d => !docName || d.title.toLowerCase().includes(String(docName).toLowerCase())); if(!docs.length) return null;
+  const q = [...new Set(libWords(query))], chunks = []; docs.forEach(d => libChunks(d).forEach((c, i) => chunks.push({d: d.title, i, c, w: libWords(c)})));
+  const df = {}; q.forEach(t => df[t] = chunks.filter(x => x.w.includes(t)).length);
+  chunks.forEach(x => { const tf = {}; x.w.forEach(w => tf[w] = (tf[w] || 0) + 1); x.s = q.reduce((s, t) => s + (tf[t] ? (1 + Math.log(tf[t])) * Math.log(1 + chunks.length / (1 + df[t])) : 0), 0) / Math.sqrt(10 + x.w.length / 40); });
+  const top = chunks.filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 5);
+  return {docs, top: top.length ? top : chunks.slice(0, q.length ? 0 : 3)}; }
+async function renderLibrary(){ const box = $('#libList'); if(!box) return; const all = (await libAll()).sort((a, b) => b.added - a.added); box.textContent = '';
+  if(!all.length){ box.appendChild(el('div', 'small', 'Nothing yet. Attach a PDF or text file (the paperclip) and it is kept here.')); return; }
+  all.forEach(d => { const row = el('div', 'proto'); row.appendChild(el('span', 'small', '📄 ' + d.title + ' · ' + (d.chars < 1500 ? 'short' : '~' + Math.max(1, Math.round(d.chars / 1800)) + ' pages')));
+    const q = el('button', 'hud', 'Quiz me'); q.onclick = () => { unlockSpeech(); $('#sheet').classList.remove('open'); ask('Quiz me on my document "' + d.title + '"', false); };
+    const x = el('button', 'x', '✕'); x.setAttribute('aria-label', 'Remove ' + d.title); x.onclick = async () => { await libDel(d.id); renderLibrary(); };
+    row.appendChild(q); row.appendChild(x); box.appendChild(row); }); }
 /* ---------- quick prompts ---------- */
 showChips(DEFAULT_CHIPS);
 
@@ -1913,7 +1972,7 @@ function fillVoices(){ const s = $('#oVoice'); s.textContent = ''; const add = (
   s.value = cfg.voice; if(s.value !== cfg.voice) s.value = 'kokoro:bm_george'; }
 $('#vTrain').onclick = () => { if(!K.ready){ vStatus("George's voice is still loading. Try again in a moment."); loadKokoro(); return; }
   vStatus('George is practising his common lines so they play instantly. Leave this open, or plug in and he carries on by himself.'); kTrain(true); };
-setTimeout(trainLabel, 1500); setTimeout(renderProtocols, 500);
+setTimeout(trainLabel, 1500); setTimeout(renderProtocols, 500); setTimeout(renderLibrary, 700);
 $('#oVoice').onchange = e => { cfg.voice = e.target.value; save(); unlockSpeech(); stopSpeaking();
   if(cfg.voice.startsWith('kokoro:')){ if(K.ready){ say(`Voice updated, ${cfg.name}.`); kPrewarm(); } else { loadKokoro().then(() => { if(K.ready) say(`Voice updated, ${cfg.name}.`); }); } }
   };
@@ -1975,7 +2034,7 @@ setInterval(async () => {
   finally{ thinkingNow = false; } }, 60000);
 window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {thoughtDue, thoughtMark, thinkUp});
 window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {proCheck, get todos(){ return todos; }, day, diaryLog, diaryRecall, diaryRange});
-window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {runTool, mathFn, protocols, get clips(){ return clips; }, loadClips, clip, LK, lkSet, lkSend, lkDeliver, linkAct, linkStrip, linkCommand, learn: learnFacts, get history(){ return history; }});
+window.jarvisDebug = Object.assign(window.jarvisDebug || {}, {lsMerge, get todos(){ return todos; }, get notes(){ return notes; }, runTool, mathFn, protocols, get clips(){ return clips; }, loadClips, clip, LK, lkSet, lkSend, lkDeliver, linkAct, linkStrip, linkCommand, learn: learnFacts, get history(){ return history; }});
 /* daily autopilot: morning and evening briefings */
 function wearFor(highStr, rainStr){ const h = parseFloat(highStr), c = /F/.test(highStr) ? (h - 32) / 1.8 : h; if(isNaN(c)) return '';
   let w = c < 5 ? 'Wrap up: a heavy coat, hat and gloves.' : c < 12 ? 'Wear a warm coat.' : c < 18 ? 'A jacket or hoodie should do.' : c < 27 ? 'T-shirt weather, maybe a light layer.' : 'Light clothes, and drink plenty of water.';
