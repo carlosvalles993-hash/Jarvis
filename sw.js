@@ -1,5 +1,5 @@
 /* Jarvis offline worker: the app opens without internet; AI answers still need it. */
-const V = 'jarvis-8.2';
+const V = 'jarvis-9.0';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'];
 const CDN = /^(cdn\.jsdelivr\.net|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
