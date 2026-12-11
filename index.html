@@ -46,7 +46,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 @keyframes in{to{opacity:1}}
 </style>
 <div id="boot"><div>
-  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v9.0</p>
+  <h1>JARVIS</h1><p>Personal assistant · Chromebook edition · v9.1</p>
   <button id="power" class="hud" aria-label="Power on Jarvis"><span>Power</span><span>on</span></button>
   <div id="bootlog" class="mono" aria-live="polite"></div>
 </div></div>
@@ -798,7 +798,7 @@ async function geminiModels(key){
     ok.sort((a, b) => (/lite/.test(a) - /lite/.test(b)) || (ver(b) - ver(a)) || (/preview|exp/.test(a) - /preview|exp/.test(b)));
     ok.forEach(n => out.includes(n) || out.push(n));
   }catch(e){ if(e.code === 400 || e.code === 403) throw e; }
-  ['gemini-2.5-flash', 'gemini-2.5-flash-lite'].forEach(n => out.includes(n) || out.push(n));
+  ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash'].forEach(n => out.includes(n) || out.push(n));
   return out.slice(0, 4);
 }
 function thinkCfg(m, lvl){ const old = /2\.5|2\.0/.test(m); if(lvl === 'none') return {};
@@ -851,11 +851,14 @@ const Q = 'https://api.groq.com/openai/v1/';
 const VISION = ['qwen/qwen3.8-27b', 'qwen/qwen3.6-27b', 'meta-llama/llama-4-scout-17b-16e-instruct']; // fallback only: the live list is read below (Groq replaced Llama 4 with Qwen 3.x)
 const VISION_RX = [/^qwen\/qwen3\.\d+-\d+b/i, /(vision|-vl|vl-|llava|pixtral)/i, /muse-spark/i, /llama-4-(scout|maverick)/i];
 async function groqModels(key, vision){
-  const pref = vision ? VISION : ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'qwen/qwen3-32b', 'llama-3.1-8b-instant'];
-  const saved = vision ? '' : store.get('groq_model', ''); const out = saved ? [saved] : [];
+  // everyday answers: Groq's quickest model first (gpt-oss-20b: about 0.2 s to the first word in public benchmarks); hard questions: the strongest
+  const pref = vision ? VISION : deepNow ? ['openai/gpt-oss-120b', 'moonshotai/kimi-k2-instruct-0905', 'llama-3.3-70b-versatile', 'qwen/qwen3-32b', 'openai/gpt-oss-20b', 'meta-llama/llama-4-maverick-17b-128e-instruct']
+    : ['openai/gpt-oss-20b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'meta-llama/llama-4-scout-17b-16e-instruct', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'qwen/qwen3-32b'];
+  const slot = deepNow ? 'groq_model_deep' : 'groq_model_fast', saved = vision ? '' : store.get(slot, ''); const out = saved ? [saved] : [];
   try{ const ck = 'q' + key.slice(-6); if(!modelCache[ck] || Date.now() - modelCache[ck].at > 6 * 36e5) modelCache[ck] = {at: Date.now(), j: await http(Q + 'models', {headers:{Authorization: 'Bearer ' + key}})}; const j = modelCache[ck].j; const have = (j.data || []).filter(m => m.active !== false).map(m => m.id);
     if(vision){ VISION_RX.forEach(rx => have.filter(id => rx.test(id)).sort().reverse().forEach(id => out.includes(id) || out.push(id))); return out.slice(0, 3); }
-    pref.filter(p => have.includes(p)).forEach(p => out.includes(p) || out.push(p)); }
+    pref.filter(p => have.includes(p)).forEach(p => out.includes(p) || out.push(p));
+    have.filter(id => !/whisper|tts|guard|playai|orpheus|compound|8b|instant|saba|allam/i.test(id)).forEach(id => out.includes(id) || out.push(id)); }   // newer models Groq adds still get a turn
   catch(e){ if(e.code === 401) throw e; pref.forEach(p => out.includes(p) || out.push(p)); }
   return out.slice(0, 4);
 }
@@ -870,8 +873,8 @@ async function groqRound(key, body, vision, onText){
         if(d.content){ let c = d.content; if(c.includes('<think>')) think = true; if(think){ if(c.includes('</think>')){ think = false; c = c.split('</think>').pop(); } else c = ''; } if(c){ content += c; onText(c); } }
         (d.tool_calls || []).forEach(t => { const x = tc[t.index] = tc[t.index] || {id: '', type: 'function', function:{name: '', arguments: ''}};
           if(t.id) x.id = t.id; if(t.function && t.function.name) x.function.name += t.function.name; if(t.function && t.function.arguments) x.function.arguments += t.function.arguments; }); });
-      if(!vision) store.set('groq_model', m); return {content, tool_calls: tc.filter(Boolean)};
-    }catch(e){ last = e; if(e.code === 401) throw e; if(!vision) store.set('groq_model', ''); }
+      if(!vision) store.set(deepNow ? 'groq_model_deep' : 'groq_model_fast', m); return {content, tool_calls: tc.filter(Boolean)};
+    }catch(e){ last = e; if(e.code === 401) throw e; if(!vision) store.set(deepNow ? 'groq_model_deep' : 'groq_model_fast', ''); }
   }
   throw last || new Error('No Groq model available');
 }
@@ -895,7 +898,7 @@ async function runTool(name, args){ const t = TOOLS.find(x => x.name === name); 
 async function quick(prompt){ // small one-shot call (learning)
   const k = keys();
   if(k.groq) try{ const j = await http(Q + 'chat/completions', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + k.groq},
-    body: JSON.stringify({model:'llama-3.1-8b-instant', response_format:{type:'json_object'}, temperature: .2, messages:[{role:'user', content: prompt}]})}); return j.choices[0].message.content; }catch(e){}
+    body: JSON.stringify({model:'openai/gpt-oss-20b', reasoning_effort:'low', response_format:{type:'json_object'}, temperature: .2, messages:[{role:'user', content: prompt}]})}); return j.choices[0].message.content; }catch(e){}
   if(k.gemini) try{ const j = await http(G + 'models/gemini-2.5-flash-lite:generateContent?key=' + encodeURIComponent(k.gemini), {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({contents:[{role:'user', parts:[{text: prompt}]}], generationConfig:{responseMimeType:'application/json', temperature: .2, thinkingConfig:{thinkingBudget: 0}}})});
     return j.candidates[0].content.parts.map(p => p.text || '').join(''); }catch(e){}
@@ -965,7 +968,7 @@ async function weather(place){
 function wmo(c){ return c === 0 ? 'clear' : c <= 2 ? 'partly cloudy' : c === 3 ? 'overcast' : c <= 48 ? 'fog' : c <= 57 ? 'drizzle' : c <= 67 ? 'rain' : c <= 77 ? 'snow' : c <= 82 ? 'showers' : c <= 86 ? 'snow showers' : 'thunderstorms'; }
 async function webLookup(q){
   const k = keys();
-  if(k.gemini) try{ const j = await http(G + 'models/' + (store.get('gem_model', '') || 'gemini-2.5-flash') + ':generateContent?key=' + encodeURIComponent(k.gemini), {method:'POST', headers:{'Content-Type':'application/json'},
+  if(k.gemini) try{ const j = await http(G + 'models/' + (store.get('gem_model', '') || 'gemini-flash-latest') + ':generateContent?key=' + encodeURIComponent(k.gemini), {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({contents:[{role:'user', parts:[{text:'Look this up on the web and answer in a few factual sentences with key numbers and dates: ' + q}]}], tools:[{google_search:{}}]})});
     const c0 = (j.candidates || [])[0] || {}, t = (c0.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
     const src = ((c0.groundingMetadata || {}).groundingChunks || []).map(g => g.web).filter(w => w && /^https:\/\//.test(w.uri)).slice(0, 5);
@@ -1055,7 +1058,7 @@ setInterval(() => { const a = $('#amb'), idle = Date.now() - lastActive > 180000
 async function readLink(url, question){
   if(!/^https?:\/\//i.test(url)) url = 'https://' + url;
   const q = (question || 'Summarise this page in 3 to 5 short sentences with the key facts, numbers and takeaways.') + '\n\nPage: ' + url, k = keys();
-  if(k.gemini) try{ const j = await http(G + 'models/' + (store.get('gem_model', '') || 'gemini-2.5-flash') + ':generateContent?key=' + encodeURIComponent(k.gemini), {method:'POST', headers:{'Content-Type':'application/json'},
+  if(k.gemini) try{ const j = await http(G + 'models/' + (store.get('gem_model', '') || 'gemini-flash-latest') + ':generateContent?key=' + encodeURIComponent(k.gemini), {method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({contents:[{role:'user', parts:[{text: q}]}], tools:[{url_context:{}}]})});
     const t = ((j.candidates || [])[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim(); if(t){ bump('links'); return t; } }catch(e){}
   if(k.groq) try{ const j = await http(Q + 'chat/completions', {method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + k.groq}, body: JSON.stringify({model:'groq/compound', messages:[{role:'user', content: 'Visit this website and answer. ' + q}]})});
@@ -1273,7 +1276,7 @@ function camRender(q, lens, r){ const a = $('#camAns'); a.style.display = 'block
 async function camVision(lens, q, img, hist){
   const k = keys(), rules = CAM_RULES + '\n' + LENS_RULES[lens].replace(/\{lang\}/g, store.get('cam_lang', 'English')) + `\nAddress the user as "${cfg.name}". Personality: ${MODES[cfg.mode][1]}. What you know about the user: ${memory.join('; ') || 'nothing yet'}.`;
   let last;
-  if(k.gemini) for(const m of (await geminiModels(k.gemini).catch(() => ['gemini-2.5-flash'])).slice(0, 3)) for(const withSearch of lens === 'shop' || lens === 'identify' ? [true, false] : [false]) try{
+  if(k.gemini) for(const m of (await geminiModels(k.gemini).catch(() => ['gemini-flash-latest'])).slice(0, 3)) for(const withSearch of lens === 'shop' || lens === 'identify' ? [true, false] : [false]) try{
     const contents = []; hist.forEach(h => { contents.push({role: 'user', parts: [{text: h[0]}]}); contents.push({role: 'model', parts: [{text: h[1]}]}); });
     contents.push({role: 'user', parts: [{inline_data: {mime_type: img.mime, data: img.b64}}, {text: q}]});
     const body = {system_instruction: {parts: [{text: rules}]}, contents}; if(withSearch) body.tools = [{google_search: {}}];
@@ -1940,7 +1943,7 @@ function drawGraph(cv, c){ const W = cv.width, H = cv.height, g = cv.getContext(
 async function videoAsk(url, question){ const k = keys(); if(!k.gemini) return 'Watching videos needs a Gemini key (Groq cannot watch videos).';
   const id = (url.match(/(?:youtu\.be\/|v=|shorts\/|embed\/|live\/)([\w-]{11})/) || [])[1]; if(!id) return 'That is not a YouTube link I can open. Ask the user for the video link.';
   const uri = 'https://www.youtube.com/watch?v=' + id; let last;
-  for(const m of (await geminiModels(k.gemini).catch(() => ['gemini-2.5-flash'])).slice(0, 3)) try{
+  for(const m of (await geminiModels(k.gemini).catch(() => ['gemini-flash-latest'])).slice(0, 3)) try{
     const body = {contents: [{role: 'user', parts: [{file_data: {file_uri: uri}}, {text: question + '\nWrite for being read aloud: plain sentences, no markdown.'}]}], generationConfig: Object.assign({maxOutputTokens: 1800}, thinkCfg(m, 'low'))};
     const j = await http(G + 'models/' + m + ':generateContent?key=' + encodeURIComponent(k.gemini), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const t = (((j.candidates || [])[0] || {}).content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
